@@ -1,6 +1,6 @@
 import { useKitchenAvailability } from '../context/useKitchenAvailability.js'
 
-function getAvailabilityCopy(connectionState, status) {
+function getAvailabilityCopy(connectionState, isLive, closureMessage) {
   if (connectionState === 'loading') {
     return {
       label: 'CHECKING AVAILABILITY',
@@ -19,26 +19,26 @@ function getAvailabilityCopy(connectionState, status) {
     }
   }
 
-  if (status === 'LIVE') {
+  if (isLive) {
     return {
-      label: 'KITCHEN LIVE',
-      message: 'We’re accepting orders now.',
+      label: 'LIVE NOW',
+      message: 'The kitchen is open and accepting orders.',
       theme: 'border-emerald-400/30 bg-emerald-950/30 text-emerald-200',
       dot: 'bg-emerald-300',
     }
   }
 
   return {
-    label: 'KITCHEN OFFLINE',
-    message: 'Kitchen is currently closed. Browse the menu; new orders are paused.',
+    label: 'OFFLINE',
+    message: closureMessage?.trim() || 'Kitchen is currently closed. New orders are paused.',
     theme: 'border-amber-400/30 bg-amber-950/30 text-amber-200',
     dot: 'bg-amber-300',
   }
 }
 
 function KitchenAvailabilityBanner({ compact = false }) {
-  const { connectionState, status } = useKitchenAvailability()
-  const copy = getAvailabilityCopy(connectionState, status)
+  const { connectionState, isLive, closureMessage } = useKitchenAvailability()
+  const copy = getAvailabilityCopy(connectionState, isLive, closureMessage)
 
   return (
     <div

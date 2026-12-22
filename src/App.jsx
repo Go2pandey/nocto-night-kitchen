@@ -13,7 +13,7 @@ import useCart from './hooks/useCart.js'
 
 function App() {
   const [cartOpen, setCartOpen] = useState(false)
-  const { canOrder, connectionState, status } = useKitchenAvailability()
+  const { canOrder, connectionState, status, closureMessage } = useKitchenAvailability()
   const cart = useCart(canOrder)
 
   if (window.location.pathname === '/admin') {
@@ -48,6 +48,7 @@ function App() {
           onRemove={cart.removeItem}
           canOrder={canOrder}
           kitchenStatus={connectionState === 'connected' ? status : null}
+          closureMessage={connectionState === 'connected' ? closureMessage : null}
         />
       )}
     </div>

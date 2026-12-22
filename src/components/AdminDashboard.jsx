@@ -15,8 +15,12 @@ function AdminDashboard() {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState('')
   const [notice, setNotice] = useState('')
-  const { connectionState, status, updateStatus } = useKitchenAvailability()
-  const isAdmin = authState.session?.user?.app_metadata?.role === 'admin'
+  const [allowlistCheck, setAllowlistCheck] = useState({ userId: null, status: 'idle', error: '' })
+  const [closureDraft, setClosureDraft] = useState(null)
+  const { connectionState, isLive, closureMessage, updateSettings } = useKitchenAvailability()
+  const userId = authState.session?.user?.id ?? null
+  const currentAllowlistCheck = allowlistCheck.userId === userId ? allowlistCheck : null
+  const isAdmin = currentAllowlistCheck?.status === 'authorized'
 
   useEffect(() => {
     if (!supabase) return undefined
@@ -37,7 +41,7 @@ function AdminDashboard() {
         setAuthState({ loading: false, session: data.session, error: '' })
       }
     }).catch((error) => {
-      if (!active) return
+      if (!active || authChangeReceived) return
       setAuthState({
         loading: false,
         session: null,
@@ -50,6 +54,35 @@ function AdminDashboard() {
       subscription.unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    if (!supabase || !userId) return undefined
+
+    let active = true
+    supabase.rpc('is_kitchen_admin').then(({ data, error }) => {
+      if (!active) return
+      if (error) {
+        setAllowlistCheck({ userId, status: 'error', error: error.message })
+      } else {
+        setAllowlistCheck({
+          userId,
+          status: data === true ? 'authorized' : 'denied',
+          error: '',
+        })
+      }
+    }).catch((error) => {
+      if (!active) return
+      setAllowlistCheck({
+        userId,
+        status: 'error',
+        error: error instanceof Error ? error.message : 'Unable to verify the admin allowlist.',
+      })
+    })
+
+    return () => {
+      active = false
+    }
+  }, [userId])
 
   async function handleSignIn(event) {
     event.preventDefault()
@@ -85,15 +118,41 @@ function AdminDashboard() {
     }
   }
 
-  async function handleStatusChange(nextStatus) {
+  async function handleSaveClosureMessage() {
     setBusy(true)
     setActionError('')
     setNotice('')
     try {
-      await updateStatus(nextStatus)
+      const message = (closureDraft ?? closureMessage ?? '').trim() || null
+      await updateSettings({ closureMessage: message })
+      setClosureDraft(message ?? '')
+      setNotice('Closure message saved.')
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Unable to save the closure message.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleStatusChange(nextIsLive) {
+    const nextStatus = nextIsLive ? 'LIVE' : 'OFFLINE'
+    const prompt = nextIsLive
+      ? 'Set the kitchen LIVE now? Customers will be able to add items to their carts.'
+      : 'Set the kitchen OFFLINE now? New cart additions will be disabled.'
+    if (!window.confirm(prompt)) return
+
+    setBusy(true)
+    setActionError('')
+    setNotice('')
+    try {
+      const nextClosureMessage = nextIsLive
+        ? null
+        : (closureDraft ?? closureMessage ?? '').trim() || null
+      await updateSettings({ isLive: nextIsLive, closureMessage: nextClosureMessage })
+      setClosureDraft(nextClosureMessage ?? '')
       setNotice(`Kitchen status saved as ${nextStatus}.`)
     } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Unable to update kitchen availability.')
+      setActionError(error instanceof Error ? error.message : 'Unable to update kitchen settings.')
     } finally {
       setBusy(false)
     }
@@ -113,6 +172,9 @@ function AdminDashboard() {
           </p>
 
           <div className="mt-7">
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-[#c7beb5]">
+              Current kitchen status
+            </p>
             <KitchenAvailabilityBanner />
           </div>
 
@@ -156,10 +218,16 @@ function AdminDashboard() {
                 {busy ? 'Signing in…' : 'Sign in'}
               </button>
             </form>
+          ) : !currentAllowlistCheck || currentAllowlistCheck.status === 'idle' ? (
+            <p role="status" className="mt-7 text-sm text-[#c7beb5]">Verifying admin allowlist…</p>
+          ) : currentAllowlistCheck.status === 'error' ? (
+            <p role="alert" className="mt-7 rounded-xl border border-rose-400/30 bg-rose-950/30 p-4 text-sm text-rose-200">
+              Unable to verify admin permissions: {currentAllowlistCheck.error}
+            </p>
           ) : !isAdmin ? (
             <div className="mt-8 rounded-xl border border-amber-400/30 bg-amber-950/20 p-4">
               <p role="alert" className="text-sm text-amber-100">
-                This account is authenticated but does not have the admin role. Kitchen controls are unavailable.
+                This account is not on the kitchen admin allowlist. Kitchen controls are unavailable.
               </p>
               <button
                 type="button"
@@ -190,23 +258,48 @@ function AdminDashboard() {
               </div>
 
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                {['LIVE', 'OFFLINE'].map((nextStatus) => (
-                  <button
-                    key={nextStatus}
-                    type="button"
-                    disabled={busy || (connectionState === 'connected' && status === nextStatus)}
-                    aria-pressed={status === nextStatus && connectionState === 'connected'}
-                    onClick={() => handleStatusChange(nextStatus)}
-                    className={`rounded-xl border px-5 py-4 text-left font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-                      nextStatus === 'LIVE'
-                        ? 'border-emerald-400/30 bg-emerald-950/20 text-emerald-200 hover:bg-emerald-950/40'
-                        : 'border-amber-400/30 bg-amber-950/20 text-amber-200 hover:bg-amber-950/40'
-                    }`}
-                  >
-                    Set {nextStatus}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  disabled={busy || (connectionState === 'connected' && isLive === true)}
+                  aria-pressed={connectionState === 'connected' && isLive === true}
+                  onClick={() => handleStatusChange(true)}
+                  className="rounded-xl border border-emerald-400/30 bg-emerald-950/20 px-5 py-4 text-left font-bold text-emerald-200 transition-colors hover:bg-emerald-950/40 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Go Live
+                </button>
+                <button
+                  type="button"
+                  disabled={busy || (connectionState === 'connected' && isLive === false)}
+                  aria-pressed={connectionState === 'connected' && isLive === false}
+                  onClick={() => handleStatusChange(false)}
+                  className="rounded-xl border border-amber-400/30 bg-amber-950/20 px-5 py-4 text-left font-bold text-amber-200 transition-colors hover:bg-amber-950/40 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Go Offline
+                </button>
               </div>
+
+              <label className="mt-7 block text-sm font-semibold text-[#d7cec4]">
+                Optional closure message
+                <textarea
+                  rows={3}
+                  maxLength={500}
+                  value={closureDraft ?? closureMessage ?? ''}
+                  onChange={(event) => setClosureDraft(event.target.value)}
+                  placeholder="For example: We’ll reopen shortly."
+                  className="mt-2 w-full resize-y rounded-xl border border-white/15 bg-[#090a0d] px-4 py-3 text-sm font-normal text-[#f5efe6] outline-none focus:border-[#f8783b]"
+                />
+                <span className="mt-1 block text-right text-xs font-normal text-[#817b73]">
+                  {(closureDraft ?? closureMessage ?? '').length}/500
+                </span>
+              </label>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleSaveClosureMessage}
+                className="mt-3 rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-[#d7cec4] transition-colors hover:border-white/30 disabled:cursor-wait disabled:opacity-50"
+              >
+                {busy ? 'Saving…' : 'Save closure message'}
+              </button>
               {notice && <p role="status" className="mt-4 text-sm text-emerald-200">{notice}</p>}
               {actionError && <p role="alert" className="mt-4 text-sm text-rose-200">{actionError}</p>}
             </section>

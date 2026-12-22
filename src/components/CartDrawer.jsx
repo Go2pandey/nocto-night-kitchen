@@ -4,7 +4,17 @@ function formatPrice(price) {
   return `₹${price.toLocaleString('en-IN')}`
 }
 
-function CartDrawer({ items, subtotal, onClose, onIncrease, onDecrease, onRemove, canOrder, kitchenStatus }) {
+function CartDrawer({
+  items,
+  subtotal,
+  onClose,
+  onIncrease,
+  onDecrease,
+  onRemove,
+  canOrder,
+  kitchenStatus,
+  closureMessage,
+}) {
   const deliveryCharge = 0
   const total = subtotal + deliveryCharge
 
@@ -58,7 +68,7 @@ function CartDrawer({ items, subtotal, onClose, onIncrease, onDecrease, onRemove
             {!canOrder && (
               <p role="status" className="mt-4 max-w-xs text-xs leading-5 text-amber-200">
                 {kitchenStatus === 'OFFLINE'
-                  ? 'Kitchen is currently closed. New items are paused.'
+                  ? closureMessage?.trim() || 'Kitchen is currently closed. New items are paused.'
                   : 'Kitchen availability cannot be verified. New items are paused.'}
               </p>
             )}
@@ -134,7 +144,7 @@ function CartDrawer({ items, subtotal, onClose, onIncrease, onDecrease, onRemove
               {!canOrder && (
                 <p role="status" className="mb-4 rounded-xl border border-amber-400/30 bg-amber-950/20 p-3 text-xs leading-5 text-amber-100">
                   {kitchenStatus === 'OFFLINE'
-                    ? 'Kitchen is currently closed. Your cart is saved here, but new items and quantities are paused.'
+                    ? `${closureMessage?.trim() || 'Kitchen is currently closed.'} Your cart is saved here, but new items and quantities are paused.`
                     : 'Kitchen availability cannot be verified. New items and quantities are paused.'}
                 </p>
               )}
