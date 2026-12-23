@@ -32,7 +32,7 @@ function FeaturedMenu({
             <svg aria-hidden="true" viewBox="0 0 20 20" className="size-4 fill-current">
               <path d="M11.2 1 4.7 10h4l-.8 9 7.4-10h-4.1L11.2 1Z" />
             </svg>
-            FREE DELIVERY ON EVERY ORDER
+            DELIVERY PRICING BY LOCATION
           </div>
           <KitchenAvailabilityBanner compact />
         </div>

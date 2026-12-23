@@ -1,12 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import Brand from './Brand.jsx'
 import { useCustomerAuth } from '../context/useCustomerAuth.js'
 import { supabase } from '../lib/supabase.js'
-import { fetchDeliveryLocations } from '../services/deliveryLocations.js'
+import useCustomerDeliveryData from '../hooks/useCustomerDeliveryData.js'
+import { getLoginPath, getSafeReturnPath } from '../utils/returnNavigation.js'
 
-const addressColumns = 'id, customer_id, location_id, location_name_snapshot, recipient_name, mobile_number, house_flat_room, building_hostel, street_road, landmark, delivery_instructions, created_at, updated_at'
-
-function AddressForm({ address, locations, busy, error, onCancel, onSave }) {
+function AddressForm({ address, isFirstAddress, locations, busy, error, onCancel, onSave }) {
   const [locationId, setLocationId] = useState(address?.location_id ?? '')
   const [recipientName, setRecipientName] = useState(address?.recipient_name ?? '')
   const [mobileNumber, setMobileNumber] = useState(address?.mobile_number ?? '')
@@ -15,6 +14,7 @@ function AddressForm({ address, locations, busy, error, onCancel, onSave }) {
   const [streetRoad, setStreetRoad] = useState(address?.street_road ?? '')
   const [landmark, setLandmark] = useState(address?.landmark ?? '')
   const [deliveryInstructions, setDeliveryInstructions] = useState(address?.delivery_instructions ?? '')
+  const [isDefault, setIsDefault] = useState(address?.is_default ?? isFirstAddress)
 
   const selectedLocation = locations.find((location) => location.id === locationId)
   const canUseLocation = selectedLocation?.is_serviceable === true && selectedLocation.is_archived === false
@@ -34,6 +34,7 @@ function AddressForm({ address, locations, busy, error, onCancel, onSave }) {
       street_road: streetRoad.trim(),
       landmark: landmark.trim() || null,
       delivery_instructions: deliveryInstructions.trim() || null,
+      is_default: isDefault,
     })
   }
 
@@ -171,6 +172,26 @@ function AddressForm({ address, locations, busy, error, onCancel, onSave }) {
         </p>
       )}
 
+      {canUseLocation && (
+        <label className="mt-5 flex items-start gap-3 text-sm text-[#d7cec4]">
+          <input
+            type="checkbox"
+            checked={isDefault}
+            disabled={isFirstAddress && !address}
+            onChange={(event) => setIsDefault(event.target.checked)}
+            className="mt-0.5 size-4 accent-[#f8783b] disabled:opacity-70"
+          />
+          <span>
+            <span className="font-semibold">Set as default address</span>
+            <span className="mt-1 block text-xs leading-5 text-[#999289]">
+              {isFirstAddress && !address
+                ? 'Your first saved address will be your default for delivery.'
+                : 'Choosing this address as default will replace your current default.'}
+            </span>
+          </span>
+        </label>
+      )}
+
       {error && <p role="alert" className="mt-4 text-sm text-rose-200">{error}</p>}
       {canUseLocation && (
         <button
@@ -188,67 +209,21 @@ function AddressForm({ address, locations, busy, error, onCancel, onSave }) {
 function CustomerDeliveryAddresses() {
   const { user, loading: authLoading, error: authError } = useCustomerAuth()
   const userId = user?.id ?? null
-  const [locations, setLocations] = useState([])
-  const [addresses, setAddresses] = useState([])
-  const [state, setState] = useState('loading')
-  const [error, setError] = useState('')
+  const deliveryData = useCustomerDeliveryData(userId)
+  const { locations, addresses, state } = deliveryData
+  const [formError, setFormError] = useState('')
   const [notice, setNotice] = useState('')
   const [editingAddress, setEditingAddress] = useState(undefined)
   const [busy, setBusy] = useState(false)
-
-  const refreshData = useCallback(async () => {
-    if (!supabase || !userId) return false
-    setState('loading')
-    try {
-      const [locationRows, addressResult] = await Promise.all([
-        fetchDeliveryLocations(),
-        supabase
-          .from('customer_addresses')
-          .select(addressColumns)
-          .eq('customer_id', userId)
-          .order('created_at', { ascending: false }),
-      ])
-      if (addressResult.error) throw addressResult.error
-      setLocations(locationRows)
-      setAddresses(addressResult.data ?? [])
-      setState('ready')
-      setError('')
-      return true
-    } catch (loadError) {
-      if (import.meta.env.DEV) console.error('[delivery addresses] Customer list failed.', loadError)
-      setState('error')
-      setError('Your delivery details could not be loaded. Please try again.')
-      return false
-    }
-  }, [userId])
-
-  useEffect(() => {
-    if (!userId || !supabase) return undefined
-
-    const initialLoadTimer = window.setTimeout(() => {
-      void refreshData()
-    }, 0)
-    const channel = supabase
-      .channel(`customer-delivery-locations-${userId}`)
-      .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'delivery_locations',
-      }, () => {
-        void refreshData()
-      })
-      .subscribe()
-
-    return () => {
-      window.clearTimeout(initialLoadTimer)
-      void supabase.removeChannel(channel)
-    }
-  }, [refreshData, userId])
+  const returnPath = getSafeReturnPath(new URLSearchParams(window.location.search).get('returnTo'))
+  const returnToCheckout = returnPath === '/checkout'
+  const returnToCart = returnPath === '/?openCart=1'
+  const signInPath = returnPath === '/' ? '/login' : getLoginPath(returnPath)
 
   async function saveAddress(values) {
     if (!user || !supabase) return
     setBusy(true)
-    setError('')
+    setFormError('')
     setNotice('')
     try {
       const location = locations.find((item) => item.id === values.location_id)
@@ -269,10 +244,10 @@ function CustomerDeliveryAddresses() {
 
       setEditingAddress(undefined)
       setNotice(editingAddress ? 'Delivery address updated.' : 'Delivery address saved.')
-      await refreshData()
+      deliveryData.retry()
     } catch (saveError) {
       if (import.meta.env.DEV) console.error('[delivery addresses] Save failed.', saveError)
-      setError(saveError instanceof Error && saveError.message === 'Select a location currently marked serviceable.'
+      setFormError(saveError instanceof Error && saveError.message === 'Select a location currently marked serviceable.'
         ? saveError.message
         : 'The address could not be saved. Check the selected location and try again.')
     } finally {
@@ -285,7 +260,7 @@ function CustomerDeliveryAddresses() {
     if (!supabase || !user) return
 
     setBusy(true)
-    setError('')
+    setFormError('')
     setNotice('')
     try {
       const { data, error: deleteError } = await supabase
@@ -298,10 +273,10 @@ function CustomerDeliveryAddresses() {
       if (deleteError) throw deleteError
       if (!data) throw new Error('Supabase did not confirm the address removal.')
       setNotice('Delivery address removed.')
-      await refreshData()
+      deliveryData.retry()
     } catch (deleteError) {
       if (import.meta.env.DEV) console.error('[delivery addresses] Delete failed.', deleteError)
-      setError('The address could not be removed. Please try again.')
+      setFormError('The address could not be removed. Please try again.')
     } finally {
       setBusy(false)
     }
@@ -321,7 +296,10 @@ function CustomerDeliveryAddresses() {
             Sign in to manage saved addresses. Browsing the menu and using the cart remain public.
           </p>
           {authError && <p role="alert" className="mt-4 text-sm text-rose-200">{authError}</p>}
-          <a href="/login" className="mt-6 inline-flex rounded-xl bg-[#f8783b] px-5 py-3 text-sm font-bold text-[#17100d]">
+          <a
+            href={signInPath}
+            className="mt-6 inline-flex rounded-xl bg-[#f8783b] px-5 py-3 text-sm font-bold text-[#17100d]"
+          >
             Sign in with email
           </a>
         </section>
@@ -334,8 +312,8 @@ function CustomerDeliveryAddresses() {
       <div className="mx-auto max-w-4xl">
         <header className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
           <a href="/" aria-label="NOCTO Night Kitchen home" className="inline-flex"><Brand /></a>
-          <a href="/" className="rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-[#d7cec4] hover:border-[#f8783b]/50">
-            Back to menu
+          <a href={returnPath} className="rounded-full border border-white/15 px-4 py-2 text-xs font-semibold text-[#d7cec4] hover:border-[#f8783b]/50">
+            {returnToCheckout ? 'Back to checkout' : returnToCart ? 'Return to cart' : 'Back to menu'}
           </a>
         </header>
 
@@ -349,7 +327,7 @@ function CustomerDeliveryAddresses() {
             type="button"
             disabled={state !== 'ready' || editingAddress !== undefined}
             onClick={() => {
-              setError('')
+              setFormError('')
               setNotice('')
               setEditingAddress(null)
             }}
@@ -366,22 +344,23 @@ function CustomerDeliveryAddresses() {
         )}
         {state === 'error' && (
           <div role="alert" className="mt-6 rounded-xl border border-rose-400/30 bg-rose-950/25 p-4 text-sm text-rose-100">
-            <p>{error}</p>
-            <button type="button" onClick={() => void refreshData()} className="mt-3 font-semibold underline underline-offset-4">Retry</button>
+            <p>{deliveryData.error}</p>
+            <button type="button" onClick={deliveryData.retry} className="mt-3 font-semibold underline underline-offset-4">Retry</button>
           </div>
         )}
         {notice && <p role="status" className="mt-5 text-sm text-emerald-200">{notice}</p>}
-        {error && state !== 'error' && editingAddress === undefined && (
-          <p role="alert" className="mt-5 text-sm text-rose-200">{error}</p>
+        {formError && state !== 'error' && editingAddress === undefined && (
+          <p role="alert" className="mt-5 text-sm text-rose-200">{formError}</p>
         )}
 
         {editingAddress !== undefined && state === 'ready' && (
           <AddressForm
             key={editingAddress?.id ?? 'new'}
             address={editingAddress}
+            isFirstAddress={addresses.length === 0}
             locations={locations}
             busy={busy}
-            error={error}
+            error={formError}
             onCancel={() => setEditingAddress(undefined)}
             onSave={saveAddress}
           />
@@ -398,6 +377,11 @@ function CustomerDeliveryAddresses() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-display text-lg font-semibold">{address.recipient_name}</h2>
+                        {address.is_default && (
+                          <span className="rounded-full border border-[#f8783b]/30 bg-[#f8783b]/10 px-2.5 py-1 text-[10px] font-bold text-[#ffad83]">
+                            DEFAULT
+                          </span>
+                        )}
                         <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${
                           serviceable ? 'bg-emerald-950/50 text-emerald-200' : 'bg-amber-950/50 text-amber-100'
                         }`}>
@@ -425,7 +409,7 @@ function CustomerDeliveryAddresses() {
                         type="button"
                         disabled={busy}
                         onClick={() => {
-                          setError('')
+                          setFormError('')
                           setNotice('')
                           setEditingAddress(address)
                         }}

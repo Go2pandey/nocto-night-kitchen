@@ -32,7 +32,7 @@ function HeroSection() {
               100% PURE VEG
             </span>
             <span className="inline-flex items-center gap-2 rounded-full border border-[#f8783b]/40 bg-[#2b1b15]/70 px-4 py-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#ffb48e] backdrop-blur-sm sm:text-xs">
-              FREE DELIVERY
+              LOCATION PRICING
             </span>
           </div>
           <div className="mb-7">
@@ -46,15 +46,6 @@ function HeroSection() {
             Big, fresh vegetarian flavour for the hours that deserve better food.
           </p>
           <div className="mt-9 flex flex-wrap items-center gap-4">
-            <a
-              href="#menu"
-              className="group inline-flex items-center gap-5 rounded-full bg-[#f8783b] px-6 py-4 text-sm font-bold text-[#17100d] shadow-[0_10px_40px_rgba(248,120,59,0.22)] transition-all hover:-translate-y-1 hover:bg-[#ff9867]"
-            >
-              Order now
-              <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-[#21130e]/10 transition-transform group-hover:translate-x-1">
-                ↗
-              </span>
-            </a>
             <a
               href="#categories"
               className="rounded-full border border-white/20 px-6 py-4 text-sm font-semibold text-[#f4ece2] transition-colors hover:border-white/50 hover:bg-white/5"

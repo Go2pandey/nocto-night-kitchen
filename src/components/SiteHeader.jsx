@@ -97,12 +97,6 @@ function SiteHeader({ cartItemCount, onCartOpen }) {
               Sign in
             </a>
           )}
-          <a
-            href="#menu"
-            className="hidden rounded-full bg-[#f8783b] px-5 py-3 text-xs font-bold uppercase tracking-[0.12em] text-[#17100d] transition-all hover:-translate-y-0.5 hover:bg-[#ff9461] sm:inline-flex"
-          >
-            Order now <span aria-hidden="true" className="ml-2">↗</span>
-          </a>
           <button
             type="button"
             aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
@@ -141,13 +135,6 @@ function SiteHeader({ cartItemCount, onCartOpen }) {
                 {link.label}
               </a>
             ))}
-            <a
-              href="#menu"
-              onClick={closeMenu}
-              className="mt-2 rounded-xl bg-[#f8783b] px-4 py-3 text-center text-sm font-bold text-[#17100d]"
-            >
-              Order now
-            </a>
           </div>
         </nav>
       )}

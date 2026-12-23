@@ -9,13 +9,13 @@ function DeliveryPromo() {
             <svg aria-hidden="true" viewBox="0 0 20 20" className="size-3.5 fill-current">
               <path d="M11.2 1 4.7 10h4l-.8 9 7.4-10h-4.1L11.2 1Z" />
             </svg>
-            FREE DELIVERY
+            HOME DELIVERY
           </span>
           <h2 className="mt-5 max-w-xl font-display text-3xl font-semibold leading-tight tracking-[-0.055em] text-[#21140f] sm:text-4xl lg:text-5xl">
-            Your late-night craving, delivered free.
+            Your late-night craving, at your door.
           </h2>
           <p className="mt-4 max-w-lg text-sm leading-6 text-[#382016]/80 sm:text-base">
-            Fresh from our kitchen and on its way to your door. Delivery is on us.
+            Fresh from our kitchen and on its way to your door. Delivery pricing is based on your selected location.
           </p>
         </div>
         <a

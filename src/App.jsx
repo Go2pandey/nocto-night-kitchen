@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from 'react'
 import CategorySection from './components/CategorySection.jsx'
-import CartDrawer from './components/CartDrawer.jsx'
 import DeliveryPromo from './components/DeliveryPromo.jsx'
 import FeaturedMenu from './components/FeaturedMenu.jsx'
 import HeroSection from './components/HeroSection.jsx'
@@ -14,8 +13,10 @@ import useCart from './hooks/useCart.js'
 import { getLoginPath, getSafeReturnPath } from './utils/returnNavigation.js'
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'))
+const CartDrawer = lazy(() => import('./components/CartDrawer.jsx'))
 const CustomerLogin = lazy(() => import('./components/CustomerLogin.jsx'))
 const CustomerDeliveryAddresses = lazy(() => import('./components/CustomerDeliveryAddresses.jsx'))
+const CheckoutPage = lazy(() => import('./components/CheckoutPage.jsx'))
 const VerifyOtp = lazy(() => import('./components/VerifyOtp.jsx'))
 
 function RouteLoading() {
@@ -24,7 +25,9 @@ function RouteLoading() {
 
 function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
-  const [cartOpen, setCartOpen] = useState(false)
+  const [cartOpen, setCartOpen] = useState(
+    () => new URLSearchParams(window.location.search).get('openCart') === '1',
+  )
   const { user, loading: authLoading } = useCustomerAuth()
   const {
     canOrder,
@@ -95,9 +98,29 @@ function App() {
       </Suspense>
     )
   }
+  if (path === '/checkout') {
+    return (
+      <Suspense fallback={<RouteLoading />}>
+        <CheckoutPage
+          user={user}
+          authLoading={authLoading}
+          items={cartItems}
+          subtotal={cart.subtotal}
+          menuCatalogState={menuCatalog.state}
+          reloadCatalog={menuCatalog.reloadCatalog}
+          kitchenCanOrder={canOrder}
+          kitchenStatus={status}
+          closureMessage={closureMessage}
+          kitchenConnectionState={connectionState}
+          productAvailability={productAvailability}
+          productAvailabilityState={productAvailabilityState}
+        />
+      </Suspense>
+    )
+  }
 
   function handleAddToCart(product, addOns) {
-    if (cart.addItem(product, addOns)) setCartOpen(true)
+    cart.addItem(product, addOns)
   }
 
   function handleProceedToCheckout() {
@@ -129,22 +152,29 @@ function App() {
       </main>
       <SiteFooter />
       {cartOpen && (
-        <CartDrawer
-          items={cartItems}
-          subtotal={cart.subtotal}
-          onClose={() => setCartOpen(false)}
-          onIncrease={cart.increaseQuantity}
-          onDecrease={cart.decreaseQuantity}
-          onRemove={cart.removeItem}
-          onProceedToCheckout={handleProceedToCheckout}
-          authLoading={authLoading}
-          canOrder={canOrder}
-          canOrderProduct={canOrderProduct}
-          productAvailability={productAvailability}
-          productAvailabilityState={productAvailabilityState}
-          kitchenStatus={connectionState === 'connected' ? status : null}
-          closureMessage={connectionState === 'connected' ? closureMessage : null}
-        />
+        <Suspense fallback={
+          <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black/70 text-sm text-[#f5efe6]">
+            Opening your cart…
+          </div>
+        }>
+          <CartDrawer
+            user={user}
+            items={cartItems}
+            subtotal={cart.subtotal}
+            onClose={() => setCartOpen(false)}
+            onIncrease={cart.increaseQuantity}
+            onDecrease={cart.decreaseQuantity}
+            onRemove={cart.removeItem}
+            onProceedToCheckout={handleProceedToCheckout}
+            authLoading={authLoading}
+            canOrder={canOrder}
+            canOrderProduct={canOrderProduct}
+            productAvailability={productAvailability}
+            productAvailabilityState={productAvailabilityState}
+            kitchenStatus={connectionState === 'connected' ? status : null}
+            closureMessage={connectionState === 'connected' ? closureMessage : null}
+          />
+        </Suspense>
       )}
     </div>
   )

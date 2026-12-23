@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { calculateCartLinePricing, sumCartLineTotals } from '../utils/cartPricing.js'
 
 const storageKey = 'nocto-cart-v1'
 
@@ -223,14 +224,19 @@ function useCart(canOrderProduct, productsById, catalogState) {
       && !missingAddOn
       && addOns.every((addOn) => Number.isFinite(addOn.price))
 
+    const linePricing = hasCurrentPrice
+      ? calculateCartLinePricing(product.price, addOns, item.quantity)
+      : null
+
     return {
       ...item,
       lineId: getLineId(item.productId, item.addOnIds),
       name: product?.name ?? 'Unavailable product',
+      productPrice: product?.price ?? null,
       addOns,
-      unitPrice: hasCurrentPrice
-        ? product.price + addOns.reduce((total, addOn) => total + addOn.price, 0)
-        : null,
+      addOnUnitPrice: linePricing?.addOnUnitPrice ?? null,
+      unitPrice: linePricing?.unitPrice ?? null,
+      lineTotal: linePricing?.lineTotal ?? null,
       priceLabel: hasUnknownPrice ? product.priceLabel : null,
       isPriceUnknown: hasUnknownPrice,
       isCatalogUnavailable: !product || missingAddOn || hasUnknownPrice || !hasCurrentPrice,
@@ -242,10 +248,7 @@ function useCart(canOrderProduct, productsById, catalogState) {
     [currentItems],
   )
   const subtotal = useMemo(
-    () => displayItems.reduce(
-      (total, item) => Number.isFinite(item.unitPrice) ? total + item.unitPrice * item.quantity : total,
-      0,
-    ),
+    () => sumCartLineTotals(displayItems),
     [displayItems],
   )
 
