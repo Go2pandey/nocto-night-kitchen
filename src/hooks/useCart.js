@@ -1,35 +1,183 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
-function useCart(canOrderProduct, productsById) {
-  const [items, setItems] = useState([])
+const storageKey = 'nocto-cart-v1'
 
-  function addItem(product, addOns = []) {
-    if (!canOrderProduct(product.id) || !Number.isFinite(product.price)) return false
-    if (addOns.some((addOn) => !Number.isFinite(addOn.price))) return false
+function getLineId(productId, addOnIds) {
+  return `${productId}:${addOnIds.join(',')}`
+}
 
-    const addOnIds = addOns.map((addOn) => addOn.id).sort()
-    const lineId = `${product.id}:${addOnIds.join(',')}`
-    const unitPrice = product.price + addOns.reduce((total, addOn) => total + addOn.price, 0)
+function readStoredItems() {
+  try {
+    const storedValue = window.localStorage.getItem(storageKey)
+    if (!storedValue) return []
 
-    setItems((currentItems) => {
-      const existingItem = currentItems.find((item) => item.lineId === lineId)
-      if (existingItem) {
-        return currentItems.map((item) =>
-          item.lineId === lineId ? { ...item, quantity: item.quantity + 1 } : item,
-        )
+    const parsedValue = JSON.parse(storedValue)
+    if (!Array.isArray(parsedValue)) throw new Error('Stored cart is not an array.')
+    const itemsByLineId = new Map()
+
+    for (const storedItem of parsedValue) {
+      if (
+        !storedItem
+        || typeof storedItem.productId !== 'string'
+        || !Array.isArray(storedItem.addOnIds)
+        || storedItem.addOnIds.length > 20
+        || !storedItem.addOnIds.every((id) => typeof id === 'string' && id.length > 0)
+        || !Number.isSafeInteger(storedItem.quantity)
+        || storedItem.quantity < 1
+      ) {
+        continue
       }
 
-      return [
-        ...currentItems,
-        {
-          lineId,
-          productId: product.id,
-          name: product.name,
-          addOns,
-          unitPrice,
-          quantity: 1,
-        },
-      ]
+      const addOnIds = [...new Set(storedItem.addOnIds)].sort()
+      if (addOnIds.length !== storedItem.addOnIds.length) continue
+
+      const lineId = getLineId(storedItem.productId, addOnIds)
+      const existingItem = itemsByLineId.get(lineId)
+      const quantity = existingItem ? existingItem.quantity + storedItem.quantity : storedItem.quantity
+      if (!Number.isSafeInteger(quantity)) continue
+
+      itemsByLineId.set(lineId, {
+        productId: storedItem.productId,
+        addOnIds,
+        quantity,
+        lineId,
+      })
+    }
+
+    return [...itemsByLineId.values()]
+  } catch (error) {
+    if (import.meta.env.DEV) console.warn('[cart] Stored cart could not be read.', error)
+    try {
+      window.localStorage.removeItem(storageKey)
+    } catch (storageError) {
+      if (import.meta.env.DEV) console.warn('[cart] Invalid stored cart could not be cleared.', storageError)
+    }
+    return []
+  }
+}
+
+function getCurrentProduct(productId, productsById) {
+  const product = productsById[productId]
+  return product?.isPublished && !product.isArchived ? product : null
+}
+
+function getCurrentAddOns(product, addOnIds) {
+  if (!product || !Array.isArray(addOnIds)) return []
+  return addOnIds
+    .map((id) => product.addOns.find((addOn) => addOn.id === id))
+    .filter(Boolean)
+}
+
+function reconcileStoredItems(storedItems, productsById) {
+  const reconciledItems = new Map()
+
+  for (const storedItem of storedItems) {
+    if (
+      !storedItem
+      || typeof storedItem.productId !== 'string'
+      || !Array.isArray(storedItem.addOnIds)
+      || storedItem.addOnIds.length > 20
+      || !storedItem.addOnIds.every((id) => typeof id === 'string' && id.length > 0)
+      || !Number.isSafeInteger(storedItem.quantity)
+      || storedItem.quantity < 1
+    ) {
+      continue
+    }
+
+    const product = getCurrentProduct(storedItem.productId, productsById)
+    if (!product || !Number.isFinite(product.price)) continue
+
+    const addOnIds = [...new Set(storedItem.addOnIds)].sort()
+    if (addOnIds.length !== storedItem.addOnIds.length) continue
+
+    const addOns = getCurrentAddOns(product, addOnIds)
+    if (
+      addOns.length !== addOnIds.length
+      || addOns.some((addOn) => !Number.isFinite(addOn.price))
+    ) {
+      continue
+    }
+
+    const lineId = getLineId(storedItem.productId, addOnIds)
+    const existingItem = reconciledItems.get(lineId)
+    const quantity = existingItem ? existingItem.quantity + storedItem.quantity : storedItem.quantity
+    if (!Number.isSafeInteger(quantity)) continue
+
+    reconciledItems.set(lineId, {
+      productId: storedItem.productId,
+      addOnIds,
+      quantity,
+      lineId,
+    })
+  }
+
+  return [...reconciledItems.values()]
+}
+
+function isCurrentLineOrderable(item, productsById, canOrderProduct) {
+  const product = getCurrentProduct(item.productId, productsById)
+  if (!product || !Number.isFinite(product.price) || !canOrderProduct(item.productId)) return false
+
+  const addOns = getCurrentAddOns(product, item.addOnIds)
+  return addOns.length === item.addOnIds.length
+    && addOns.every((addOn) => Number.isFinite(addOn.price))
+}
+
+function useCart(canOrderProduct, productsById, catalogState) {
+  const [items, setItems] = useState(readStoredItems)
+
+  useEffect(() => {
+    if (catalogState !== 'ready') return
+
+    const storedItems = reconcileStoredItems(items, productsById).map(({ productId, addOnIds, quantity }) => ({
+      productId,
+      addOnIds,
+      quantity,
+    }))
+
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(storedItems))
+    } catch (error) {
+      if (import.meta.env.DEV) console.warn('[cart] Cart could not be saved in this browser.', error)
+    }
+  }, [catalogState, items, productsById])
+
+  function addItem(product, selectedAddOns = []) {
+    if (!canOrderProduct(product.id)) return false
+
+    const currentProduct = getCurrentProduct(product.id, productsById)
+    if (!currentProduct || !Number.isFinite(currentProduct.price)) return false
+
+    const addOnIds = selectedAddOns.map((addOn) => addOn.id)
+    if (new Set(addOnIds).size !== addOnIds.length) return false
+
+    const addOns = getCurrentAddOns(currentProduct, addOnIds)
+    if (
+      addOns.length !== addOnIds.length
+      || addOns.some((addOn) => !Number.isFinite(addOn.price))
+    ) {
+      return false
+    }
+
+    const sortedAddOnIds = [...addOnIds].sort()
+    const lineId = getLineId(product.id, sortedAddOnIds)
+
+    setItems((currentItems) => {
+      const existingItem = currentItems.find((item) => (
+        getLineId(item.productId, item.addOnIds) === lineId
+      ))
+      if (existingItem) {
+        return currentItems.map((item) => (
+          item === existingItem ? { ...item, quantity: item.quantity + 1 } : item
+        ))
+      }
+
+      return [...currentItems, {
+        productId: product.id,
+        addOnIds: sortedAddOnIds,
+        quantity: 1,
+        lineId,
+      }]
     })
     return true
   }
@@ -37,7 +185,8 @@ function useCart(canOrderProduct, productsById) {
   function increaseQuantity(lineId) {
     setItems((currentItems) =>
       currentItems.map((item) =>
-        item.lineId === lineId && canOrderProduct(item.productId)
+        getLineId(item.productId, item.addOnIds) === lineId
+          && isCurrentLineOrderable(item, productsById, canOrderProduct)
           ? { ...item, quantity: item.quantity + 1 }
           : item,
       ),
@@ -47,7 +196,7 @@ function useCart(canOrderProduct, productsById) {
   function decreaseQuantity(lineId) {
     setItems((currentItems) =>
       currentItems.flatMap((item) => {
-        if (item.lineId !== lineId) return [item]
+        if (getLineId(item.productId, item.addOnIds) !== lineId) return [item]
         if (item.quantity === 1) return []
         return [{ ...item, quantity: item.quantity - 1 }]
       }),
@@ -55,41 +204,43 @@ function useCart(canOrderProduct, productsById) {
   }
 
   function removeItem(lineId) {
-    setItems((currentItems) => currentItems.filter((item) => item.lineId !== lineId))
+    setItems((currentItems) => currentItems.filter(
+      (item) => getLineId(item.productId, item.addOnIds) !== lineId,
+    ))
   }
 
-  const itemCount = useMemo(
-    () => items.reduce((total, item) => total + item.quantity, 0),
-    [items],
+  const currentItems = useMemo(
+    () => catalogState === 'ready' ? reconcileStoredItems(items, productsById) : items,
+    [catalogState, items, productsById],
   )
-  const displayItems = useMemo(() => items.map((item) => {
-    const product = productsById[item.productId]
-    const currentProduct = product && product.isPublished && !product.isArchived ? product : null
-    const currentAddOns = item.addOns.map((previousAddOn) => (
-      currentProduct?.addOns.find((addOn) => addOn.id === previousAddOn.id) ?? previousAddOn
-    ))
-    const missingAddOn = Boolean(currentProduct)
-      && item.addOns.some((previousAddOn) => (
-        !currentProduct.addOns.some((addOn) => addOn.id === previousAddOn.id)
-      ))
-    const hasCurrentPrice = currentProduct
-      && Number.isFinite(currentProduct.price)
+  const displayItems = useMemo(() => currentItems.map((item) => {
+    const product = getCurrentProduct(item.productId, productsById)
+    const addOns = getCurrentAddOns(product, item.addOnIds)
+    const missingAddOn = Boolean(product) && addOns.length !== item.addOnIds.length
+    const hasUnknownPrice = Boolean(product) && !Number.isFinite(product.price) && !missingAddOn
+    const hasCurrentPrice = Boolean(product)
+      && Number.isFinite(product.price)
       && !missingAddOn
-    const hasUnknownPrice = currentProduct && !Number.isFinite(currentProduct.price)
-    const unitPrice = hasCurrentPrice
-      ? currentProduct.price + currentAddOns.reduce((total, addOn) => total + addOn.price, 0)
-      : hasUnknownPrice ? null : item.unitPrice
+      && addOns.every((addOn) => Number.isFinite(addOn.price))
 
     return {
       ...item,
-      name: currentProduct?.name ?? item.name,
-      addOns: currentAddOns,
-      unitPrice,
-      priceLabel: hasUnknownPrice ? currentProduct.priceLabel : null,
-      isPriceUnknown: Boolean(hasUnknownPrice),
-      isCatalogUnavailable: !currentProduct || missingAddOn || Boolean(hasUnknownPrice),
+      lineId: getLineId(item.productId, item.addOnIds),
+      name: product?.name ?? 'Unavailable product',
+      addOns,
+      unitPrice: hasCurrentPrice
+        ? product.price + addOns.reduce((total, addOn) => total + addOn.price, 0)
+        : null,
+      priceLabel: hasUnknownPrice ? product.priceLabel : null,
+      isPriceUnknown: hasUnknownPrice,
+      isCatalogUnavailable: !product || missingAddOn || hasUnknownPrice || !hasCurrentPrice,
     }
-  }), [items, productsById])
+  }), [currentItems, productsById])
+
+  const itemCount = useMemo(
+    () => currentItems.reduce((total, item) => total + item.quantity, 0),
+    [currentItems],
+  )
   const subtotal = useMemo(
     () => displayItems.reduce(
       (total, item) => Number.isFinite(item.unitPrice) ? total + item.unitPrice * item.quantity : total,

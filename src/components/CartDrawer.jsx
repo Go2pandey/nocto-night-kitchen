@@ -11,6 +11,8 @@ function CartDrawer({
   onIncrease,
   onDecrease,
   onRemove,
+  onProceedToCheckout,
+  authLoading,
   canOrder,
   canOrderProduct,
   productAvailability,
@@ -151,7 +153,12 @@ function CartDrawer({
                           <span className="min-w-5 text-center text-sm font-semibold text-[#f5efe6]">{item.quantity}</span>
                           <button
                             type="button"
-                            disabled={!canOrderProduct(item.productId)}
+                            disabled={
+                              !canOrderProduct(item.productId)
+                              || item.isCatalogUnavailable
+                              || productAvailabilityState !== 'ready'
+                              || productStatus !== 'available'
+                            }
                             onClick={() => onIncrease(item.lineId)}
                             aria-label={`Increase quantity of ${item.name}`}
                             className="grid size-8 place-items-center rounded-full text-lg text-[#e7ded4] transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
@@ -202,8 +209,16 @@ function CartDrawer({
               </p>
               <button
                 type="button"
+                onClick={onProceedToCheckout}
+                disabled={authLoading || !canOrder || unavailableItemCount > 0 || hasUnknownPrice}
+                className="mt-5 w-full rounded-xl bg-[#f8783b] px-5 py-3.5 text-sm font-bold text-[#17100d] transition-colors hover:bg-[#ff9867] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {authLoading ? 'Checking account…' : 'Proceed to Checkout'}
+              </button>
+              <button
+                type="button"
                 onClick={onClose}
-                className="mt-5 w-full rounded-xl border border-white/15 px-5 py-3.5 text-sm font-bold text-[#f5efe6] transition-colors hover:border-[#f8783b]/50 hover:text-[#ff9a67]"
+                className="mt-3 w-full rounded-xl border border-white/15 px-5 py-3.5 text-sm font-bold text-[#f5efe6] transition-colors hover:border-[#f8783b]/50 hover:text-[#ff9a67]"
               >
                 Continue browsing
               </button>

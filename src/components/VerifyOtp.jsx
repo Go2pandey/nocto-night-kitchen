@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import CustomerAuthShell from './CustomerAuthShell.jsx'
 import { useCustomerAuth } from '../context/useCustomerAuth.js'
+import { getLoginPath, getSafeReturnPath } from '../utils/returnNavigation.js'
 
 function VerifyOtp() {
+  const returnPath = getSafeReturnPath(new URLSearchParams(window.location.search).get('returnTo'))
   const {
     pendingEmail,
     resendAvailableAt,
@@ -32,7 +34,7 @@ function VerifyOtp() {
     setError('')
     try {
       await verifyEmailOtp(code)
-      window.location.assign('/')
+      window.location.assign(returnPath)
     } catch (verificationError) {
       setError(verificationError instanceof Error ? verificationError.message : 'We could not verify that code.')
       setBusy(false)
@@ -57,7 +59,7 @@ function VerifyOtp() {
     event.preventDefault()
     try {
       clearPendingEmail()
-      window.location.assign('/login')
+      window.location.assign(getLoginPath(returnPath))
     } catch (storageError) {
       setError(storageError instanceof Error ? storageError.message : 'Could not change the email address.')
     }
@@ -111,7 +113,7 @@ function VerifyOtp() {
               {resending ? 'Sending…' : secondsRemaining > 0 ? `Resend code in ${secondsRemaining}s` : 'Resend code'}
             </button>
             <a
-              href="/login"
+              href={getLoginPath(returnPath)}
               onClick={handleChangeEmail}
               className="text-[#aaa39a] transition-colors hover:text-[#f5efe6]"
             >
@@ -121,7 +123,7 @@ function VerifyOtp() {
         </>
       ) : (
         <a
-          href="/login"
+          href={getLoginPath(returnPath)}
           className="mt-6 inline-flex rounded-xl bg-[#f8783b] px-5 py-3.5 text-sm font-bold text-[#17100d]"
         >
           Return to sign in

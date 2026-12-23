@@ -7,9 +7,11 @@ import HeroSection from './components/HeroSection.jsx'
 import OpeningHours from './components/OpeningHours.jsx'
 import SiteFooter from './components/SiteFooter.jsx'
 import SiteHeader from './components/SiteHeader.jsx'
+import { useCustomerAuth } from './context/useCustomerAuth.js'
 import { useKitchenAvailability } from './context/useKitchenAvailability.js'
 import { useMenuCatalog } from './context/useMenuCatalog.js'
 import useCart from './hooks/useCart.js'
+import { getLoginPath, getSafeReturnPath } from './utils/returnNavigation.js'
 
 const AdminDashboard = lazy(() => import('./components/AdminDashboard.jsx'))
 const CustomerLogin = lazy(() => import('./components/CustomerLogin.jsx'))
@@ -23,6 +25,7 @@ function RouteLoading() {
 function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/'
   const [cartOpen, setCartOpen] = useState(false)
+  const { user, loading: authLoading } = useCustomerAuth()
   const {
     canOrder,
     canOrderProduct: canOrderFromKitchen,
@@ -56,7 +59,7 @@ function App() {
       && Number.isFinite(productsById[productId].price)
       && canOrderFromKitchen(productId)
   ), [canOrderFromKitchen, menuCatalog.state, productsById])
-  const cart = useCart(canOrderProduct, productsById)
+  const cart = useCart(canOrderProduct, productsById, menuCatalog.state)
   const cartItems = useMemo(() => cart.items.map((item) => ({
     ...item,
     availabilityStatus: productAvailabilityState === 'ready'
@@ -97,6 +100,11 @@ function App() {
     if (cart.addItem(product, addOns)) setCartOpen(true)
   }
 
+  function handleProceedToCheckout() {
+    const checkoutPath = getSafeReturnPath('/checkout')
+    window.location.assign(user ? checkoutPath : getLoginPath(checkoutPath))
+  }
+
   return (
     <div id="top" className="min-h-screen overflow-hidden bg-[#090a0d] text-[#f5efe6]">
       <SiteHeader
@@ -128,6 +136,8 @@ function App() {
           onIncrease={cart.increaseQuantity}
           onDecrease={cart.decreaseQuantity}
           onRemove={cart.removeItem}
+          onProceedToCheckout={handleProceedToCheckout}
+          authLoading={authLoading}
           canOrder={canOrder}
           canOrderProduct={canOrderProduct}
           productAvailability={productAvailability}

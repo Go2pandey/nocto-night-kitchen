@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import CustomerAuthShell from './CustomerAuthShell.jsx'
 import { useCustomerAuth } from '../context/useCustomerAuth.js'
+import { getSafeReturnPath, getVerifyOtpPath } from '../utils/returnNavigation.js'
 
 function CustomerLogin() {
   const { requestEmailOtp } = useCustomerAuth()
+  const returnPath = getSafeReturnPath(new URLSearchParams(window.location.search).get('returnTo'))
   const [email, setEmail] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -14,7 +16,7 @@ function CustomerLogin() {
     setError('')
     try {
       await requestEmailOtp(email)
-      window.location.assign('/verify-otp')
+      window.location.assign(getVerifyOtpPath(returnPath))
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'We could not send a sign-in code.')
     } finally {
