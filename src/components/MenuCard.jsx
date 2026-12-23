@@ -5,12 +5,21 @@ function formatPrice(price) {
   return `₹${price.toLocaleString('en-IN')}`
 }
 
-function MenuCard({ item, onAddToCart, canOrder }) {
+function MenuCard({
+  item,
+  onAddToCart,
+  canOrder,
+  availabilityStatus,
+  availabilityState,
+}) {
   const [selectedAddOnIds, setSelectedAddOnIds] = useState([])
   const [isAddOnPromptOpen, setIsAddOnPromptOpen] = useState(false)
   const dialogRef = useRef(null)
   const triggerRef = useRef(null)
   const isPriced = Number.isFinite(item.price)
+  const isSoldOut = availabilityStatus === 'sold_out'
+  const isAvailabilityUnknown = availabilityStatus !== 'available' && !isSoldOut
+  const canAddToCart = canOrder && availabilityStatus === 'available'
   const selectedAddOns = item.addOns.filter((addOn) =>
     selectedAddOnIds.includes(addOn.id),
   )
@@ -34,6 +43,16 @@ function MenuCard({ item, onAddToCart, canOrder }) {
     }
   }, [isAddOnPromptOpen])
 
+  function getUnavailableMessage() {
+    if (isSoldOut) return 'This item is SOLD OUT and cannot be added right now.'
+    if (isAvailabilityUnknown) {
+      return availabilityState === 'loading'
+        ? 'Product availability is being checked. Please wait before adding this item.'
+        : 'Product availability cannot be verified. This item cannot be added right now.'
+    }
+    return 'Kitchen availability is not LIVE. This item cannot be added right now.'
+  }
+
   function toggleAddOn(addOnId) {
     setSelectedAddOnIds((selected) =>
       selected.includes(addOnId)
@@ -43,7 +62,7 @@ function MenuCard({ item, onAddToCart, canOrder }) {
   }
 
   function handleAddClick(event) {
-    if (!canOrder) return
+    if (!canAddToCart) return
     if (!isPriced) return
     if (item.addOns.length === 0) {
       onAddToCart(item, [])
@@ -57,7 +76,7 @@ function MenuCard({ item, onAddToCart, canOrder }) {
 
   function confirmAdd(addOns) {
     setIsAddOnPromptOpen(false)
-    if (!canOrder) return
+    if (!canAddToCart) return
     onAddToCart(item, addOns)
   }
 
@@ -71,6 +90,15 @@ function MenuCard({ item, onAddToCart, canOrder }) {
             objectPosition={item.image.objectPosition}
             className={`h-full w-full ${item.image.fit === 'contain' ? 'object-contain' : 'object-cover'} transition-transform duration-500 group-hover:scale-105`}
           />
+          {isSoldOut ? (
+            <span className="absolute right-3 top-3 rounded-full border border-rose-300/40 bg-rose-950/90 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.16em] text-rose-100">
+              SOLD OUT
+            </span>
+          ) : isAvailabilityUnknown && availabilityState !== 'loading' ? (
+            <span className="absolute right-3 top-3 rounded-full border border-amber-300/40 bg-[#090a0d]/90 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-amber-100">
+              Availability unknown
+            </span>
+          ) : null}
           {item.isVeg && (
             <span
               aria-label="Vegetarian"
@@ -111,12 +139,20 @@ function MenuCard({ item, onAddToCart, canOrder }) {
 
           <button
             type="button"
-            disabled={!isPriced || !canOrder}
+            disabled={!isPriced || !canAddToCart}
             onClick={handleAddClick}
             className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#f8783b] px-4 py-3 text-sm font-bold text-[#17100d] transition-all hover:bg-[#ff9867] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#827c75]"
           >
             <span aria-hidden="true">+</span>
-            {!isPriced ? 'Price to be confirmed' : canOrder ? 'Add to Cart' : 'Ordering unavailable'}
+            {!isPriced
+              ? 'Price to be confirmed'
+              : isSoldOut
+                ? 'Sold Out'
+                : isAvailabilityUnknown
+                  ? availabilityState === 'loading' ? 'Checking availability…' : 'Availability unavailable'
+                  : canOrder
+                    ? 'Add to Cart'
+                    : 'Ordering unavailable'}
           </button>
         </div>
       </article>
@@ -164,9 +200,9 @@ function MenuCard({ item, onAddToCart, canOrder }) {
             >
               Would you like to add anything before this goes in your cart? You can also skip the extras.
             </p>
-            {!canOrder && (
+            {!canAddToCart && (
               <p role="status" className="mt-3 rounded-xl border border-amber-400/30 bg-amber-950/20 p-3 text-xs leading-5 text-amber-100">
-                Kitchen availability is not LIVE. This item cannot be added right now.
+                {getUnavailableMessage()}
               </p>
             )}
 
@@ -198,7 +234,7 @@ function MenuCard({ item, onAddToCart, canOrder }) {
             <div className="mt-6 grid gap-3">
               <button
                 type="button"
-                disabled={!canOrder}
+                disabled={!canAddToCart}
                 onClick={() => confirmAdd(selectedAddOns)}
                 className="inline-flex w-full items-center justify-center rounded-xl bg-[#f8783b] px-4 py-3.5 text-sm font-bold text-[#17100d] transition-colors hover:bg-[#ff9867] disabled:cursor-not-allowed disabled:opacity-50"
               >
@@ -206,7 +242,7 @@ function MenuCard({ item, onAddToCart, canOrder }) {
               </button>
               <button
                 type="button"
-                disabled={!canOrder}
+                disabled={!canAddToCart}
                 onClick={() => confirmAdd([])}
                 className="inline-flex w-full items-center justify-center rounded-xl border border-white/15 px-4 py-3 text-sm font-semibold text-[#d7cec4] transition-colors hover:border-white/30 hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50"
               >

@@ -11,10 +11,8 @@ if (!supabaseUrl || !supabaseKey) {
 } else {
   try {
     supabase = createClient(supabaseUrl, supabaseKey)
-  } catch (error) {
-    supabaseConfigError = error instanceof Error
-      ? error.message
-      : 'Supabase configuration is invalid.'
+  } catch {
+    supabaseConfigError = 'Supabase configuration is invalid. Check the client settings.'
   }
 }
 

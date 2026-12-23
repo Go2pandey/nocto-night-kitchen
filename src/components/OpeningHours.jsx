@@ -21,7 +21,7 @@ function OpeningHours() {
             Operating hours
           </div>
           <p className="mt-5 font-display text-4xl font-semibold tracking-[-0.06em] text-[#fff6ed] sm:text-5xl">
-            10 PM <span className="text-[#f8783b]">—</span> 4 AM
+            8 PM <span className="text-[#f8783b]">—</span> 3 AM
           </p>
           <p className="mt-3 text-sm text-[#a9a198]">Late-night service</p>
           <div className="mt-8 h-px w-full bg-white/10" />

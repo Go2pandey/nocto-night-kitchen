@@ -1,6 +1,4 @@
-import { menuCategories } from '../data/menu.js'
-
-function CategorySection() {
+function CategorySection({ categories = [] }) {
   return (
     <nav
       id="categories"
@@ -8,7 +6,7 @@ function CategorySection() {
       className="sticky top-0 z-20 border-y border-white/[0.08] bg-[#0b0c10]/95 px-4 py-3 backdrop-blur-xl sm:px-8 lg:px-12"
     >
       <div className="mx-auto flex max-w-7xl gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {menuCategories.map((category) => (
+        {categories.map((category) => (
           <a
             key={category.id}
             href={`#menu-${category.id}`}

@@ -12,11 +12,20 @@ function CartDrawer({
   onDecrease,
   onRemove,
   canOrder,
+  canOrderProduct,
+  productAvailability,
+  productAvailabilityState,
   kitchenStatus,
   closureMessage,
 }) {
   const deliveryCharge = 0
+  const hasUnknownPrice = items.some((item) => !Number.isFinite(item.unitPrice))
   const total = subtotal + deliveryCharge
+  const unavailableItemCount = items.filter((item) => (
+    item.isCatalogUnavailable
+      || productAvailabilityState !== 'ready'
+      || productAvailability[item.productId] !== 'available'
+  )).length
 
   useEffect(() => {
     function handleKeyDown(event) {
@@ -84,59 +93,82 @@ function CartDrawer({
           <>
             <div className="flex-1 overflow-y-auto px-5 py-4 sm:px-7">
               <ul className="divide-y divide-white/[0.08]">
-                {items.map((item) => (
-                  <li key={item.lineId} className="py-5 first:pt-2">
-                    <div className="flex items-start justify-between gap-4">
-                      <div>
-                        <h3 className="font-semibold text-[#f5efe6]">{item.name}</h3>
-                        {item.addOns.length > 0 && (
-                          <p className="mt-1 text-xs leading-5 text-[#a9a198]">
-                            + {item.addOns.map((addOn) => addOn.name).join(', ')}
+                {items.map((item) => {
+                  const productStatus = item.availabilityStatus
+                  const isSoldOut = productStatus === 'sold_out' && !item.isCatalogUnavailable
+                  const isAvailabilityUnknown = productStatus !== 'available' && !isSoldOut
+
+                  return (
+                    <li key={item.lineId} className="py-5 first:pt-2">
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <h3 className="font-semibold text-[#f5efe6]">{item.name}</h3>
+                          {item.addOns.length > 0 && (
+                            <p className="mt-1 text-xs leading-5 text-[#a9a198]">
+                              + {item.addOns.map((addOn) => addOn.name).join(', ')}
+                            </p>
+                          )}
+                          {item.isPriceUnknown ? (
+                            <p role="status" className="mt-2 text-xs leading-5 text-amber-200">
+                              Price is listed as MRP and is not confirmed. Remove this item to see a numeric total.
+                            </p>
+                          ) : isSoldOut ? (
+                            <p role="status" className="mt-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-rose-300">
+                              SOLD OUT · Remove this item to order
+                            </p>
+                          ) : item.isCatalogUnavailable ? (
+                            <p role="status" className="mt-2 text-xs leading-5 text-amber-200">
+                              This product or one of its add-ons is no longer published. Remove this item.
+                            </p>
+                          ) : isAvailabilityUnknown ? (
+                            <p role="status" className="mt-2 text-xs leading-5 text-amber-200">
+                              Availability cannot be verified. This item cannot be ordered.
+                            </p>
+                          ) : null}
+                          <p className="mt-2 text-sm font-semibold text-[#ff9a67]">
+                            {Number.isFinite(item.unitPrice) ? `${formatPrice(item.unitPrice)} each` : item.priceLabel || 'Price unavailable'}
                           </p>
-                        )}
-                        <p className="mt-2 text-sm font-semibold text-[#ff9a67]">
-                          {formatPrice(item.unitPrice)} each
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onRemove(item.lineId)}
-                        aria-label={`Remove ${item.name} from cart`}
-                        className="rounded px-1 py-1 text-xs font-medium text-[#a9a198] underline decoration-white/20 underline-offset-4 transition-colors hover:text-[#ff9a67]"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <div className="mt-4 flex items-center justify-between">
-                      <div className="inline-flex items-center gap-3 rounded-full border border-white/10 p-1">
+                        </div>
                         <button
                           type="button"
-                          onClick={() => onDecrease(item.lineId)}
-                          aria-label={`Decrease quantity of ${item.name}`}
-                          className="grid size-8 place-items-center rounded-full text-lg text-[#e7ded4] transition-colors hover:bg-white/10"
+                          onClick={() => onRemove(item.lineId)}
+                          aria-label={`Remove ${item.name} from cart`}
+                          className="rounded px-1 py-1 text-xs font-medium text-[#a9a198] underline decoration-white/20 underline-offset-4 transition-colors hover:text-[#ff9a67]"
                         >
-                          −
-                        </button>
-                        <span className="min-w-5 text-center text-sm font-semibold text-[#f5efe6]">{item.quantity}</span>
-                        <button
-                          type="button"
-                          disabled={!canOrder}
-                          onClick={() => onIncrease(item.lineId)}
-                          aria-label={`Increase quantity of ${item.name}`}
-                          className="grid size-8 place-items-center rounded-full text-lg text-[#e7ded4] transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          +
+                          Remove
                         </button>
                       </div>
-                      <div className="text-right">
-                        <span className="block text-[10px] uppercase tracking-wide text-[#817b73]">Item total</span>
-                        <span className="font-semibold text-[#f5efe6]">
-                          {formatPrice(item.unitPrice * item.quantity)}
-                        </span>
+                      <div className="mt-4 flex items-center justify-between">
+                        <div className="inline-flex items-center gap-3 rounded-full border border-white/10 p-1">
+                          <button
+                            type="button"
+                            onClick={() => onDecrease(item.lineId)}
+                            aria-label={`Decrease quantity of ${item.name}`}
+                            className="grid size-8 place-items-center rounded-full text-lg text-[#e7ded4] transition-colors hover:bg-white/10"
+                          >
+                            −
+                          </button>
+                          <span className="min-w-5 text-center text-sm font-semibold text-[#f5efe6]">{item.quantity}</span>
+                          <button
+                            type="button"
+                            disabled={!canOrderProduct(item.productId)}
+                            onClick={() => onIncrease(item.lineId)}
+                            aria-label={`Increase quantity of ${item.name}`}
+                            className="grid size-8 place-items-center rounded-full text-lg text-[#e7ded4] transition-colors hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            +
+                          </button>
+                        </div>
+                        <div className="text-right">
+                          <span className="block text-[10px] uppercase tracking-wide text-[#817b73]">Item total</span>
+                          <span className="font-semibold text-[#f5efe6]">
+                            {Number.isFinite(item.unitPrice) ? formatPrice(item.unitPrice * item.quantity) : item.priceLabel || '—'}
+                          </span>
+                        </div>
                       </div>
-                    </div>
-                  </li>
-                ))}
+                    </li>
+                  )
+                })}
               </ul>
             </div>
 
@@ -148,9 +180,14 @@ function CartDrawer({
                     : 'Kitchen availability cannot be verified. New items and quantities are paused.'}
                 </p>
               )}
+              {unavailableItemCount > 0 && (
+                <p role="alert" className="mb-4 rounded-xl border border-rose-400/30 bg-rose-950/25 p-3 text-xs leading-5 text-rose-100">
+                  {unavailableItemCount === 1 ? 'One cart item is' : `${unavailableItemCount} cart items are`} unavailable, sold out, or have unverified availability. Remove {unavailableItemCount === 1 ? 'it' : 'them'} before ordering.
+                </p>
+              )}
               <div className="flex items-center justify-between text-sm text-[#c7beb5]">
                 <span>Subtotal</span>
-                <span className="font-display text-xl font-semibold text-[#f5efe6]">{formatPrice(subtotal)}</span>
+                <span className="font-display text-xl font-semibold text-[#f5efe6]">{hasUnknownPrice ? '—' : formatPrice(subtotal)}</span>
               </div>
               <div className="mt-3 flex items-center justify-between text-sm text-[#c7beb5]">
                 <span>Delivery charge</span>
@@ -158,7 +195,7 @@ function CartDrawer({
               </div>
               <div className="mt-4 flex items-center justify-between border-t border-white/10 pt-4">
                 <span className="font-semibold text-[#f5efe6]">Total</span>
-                <span className="font-display text-2xl font-bold text-[#ff9a67]">{formatPrice(total)}</span>
+                <span className="font-display text-2xl font-bold text-[#ff9a67]">{hasUnknownPrice ? '—' : formatPrice(total)}</span>
               </div>
               <p className="mt-2 text-xs leading-5 text-[#817b73]">
                 Free delivery. No taxes or platform fees are added.

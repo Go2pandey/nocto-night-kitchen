@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 
-function useCart(canOrder) {
+function useCart(canOrderProduct, productsById) {
   const [items, setItems] = useState([])
 
   function addItem(product, addOns = []) {
-    if (!canOrder || !Number.isSafeInteger(product.price)) return false
+    if (!canOrderProduct(product.id) || !Number.isFinite(product.price)) return false
+    if (addOns.some((addOn) => !Number.isFinite(addOn.price))) return false
 
     const addOnIds = addOns.map((addOn) => addOn.id).sort()
     const lineId = `${product.id}:${addOnIds.join(',')}`
@@ -34,10 +35,11 @@ function useCart(canOrder) {
   }
 
   function increaseQuantity(lineId) {
-    if (!canOrder) return
     setItems((currentItems) =>
       currentItems.map((item) =>
-        item.lineId === lineId ? { ...item, quantity: item.quantity + 1 } : item,
+        item.lineId === lineId && canOrderProduct(item.productId)
+          ? { ...item, quantity: item.quantity + 1 }
+          : item,
       ),
     )
   }
@@ -60,13 +62,44 @@ function useCart(canOrder) {
     () => items.reduce((total, item) => total + item.quantity, 0),
     [items],
   )
+  const displayItems = useMemo(() => items.map((item) => {
+    const product = productsById[item.productId]
+    const currentProduct = product && product.isPublished && !product.isArchived ? product : null
+    const currentAddOns = item.addOns.map((previousAddOn) => (
+      currentProduct?.addOns.find((addOn) => addOn.id === previousAddOn.id) ?? previousAddOn
+    ))
+    const missingAddOn = Boolean(currentProduct)
+      && item.addOns.some((previousAddOn) => (
+        !currentProduct.addOns.some((addOn) => addOn.id === previousAddOn.id)
+      ))
+    const hasCurrentPrice = currentProduct
+      && Number.isFinite(currentProduct.price)
+      && !missingAddOn
+    const hasUnknownPrice = currentProduct && !Number.isFinite(currentProduct.price)
+    const unitPrice = hasCurrentPrice
+      ? currentProduct.price + currentAddOns.reduce((total, addOn) => total + addOn.price, 0)
+      : hasUnknownPrice ? null : item.unitPrice
+
+    return {
+      ...item,
+      name: currentProduct?.name ?? item.name,
+      addOns: currentAddOns,
+      unitPrice,
+      priceLabel: hasUnknownPrice ? currentProduct.priceLabel : null,
+      isPriceUnknown: Boolean(hasUnknownPrice),
+      isCatalogUnavailable: !currentProduct || missingAddOn || Boolean(hasUnknownPrice),
+    }
+  }), [items, productsById])
   const subtotal = useMemo(
-    () => items.reduce((total, item) => total + item.unitPrice * item.quantity, 0),
-    [items],
+    () => displayItems.reduce(
+      (total, item) => Number.isFinite(item.unitPrice) ? total + item.unitPrice * item.quantity : total,
+      0,
+    ),
+    [displayItems],
   )
 
   return {
-    items,
+    items: displayItems,
     itemCount,
     subtotal,
     addItem,

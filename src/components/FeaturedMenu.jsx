@@ -1,8 +1,16 @@
-import { menuCategories } from '../data/menu.js'
 import KitchenAvailabilityBanner from './KitchenAvailabilityBanner.jsx'
 import MenuCard from './MenuCard.jsx'
 
-function FeaturedMenu({ onAddToCart, canOrder }) {
+function FeaturedMenu({
+  categories,
+  catalogState,
+  catalogError,
+  onRetry,
+  onAddToCart,
+  canOrderProduct,
+  productAvailability,
+  productAvailabilityState,
+}) {
   return (
     <section id="menu" className="scroll-mt-20 border-y border-white/[0.06] bg-[#0e0f13] px-5 py-20 sm:px-8 sm:py-24 lg:px-12">
       <div className="mx-auto max-w-7xl">
@@ -29,8 +37,34 @@ function FeaturedMenu({ onAddToCart, canOrder }) {
           <KitchenAvailabilityBanner compact />
         </div>
 
-        <div className="space-y-14 sm:space-y-16">
-          {menuCategories.map((category) => (
+        {catalogState === 'loading' && (
+          <p role="status" className="rounded-2xl border border-white/10 bg-[#15161a] p-6 text-sm text-[#c7beb5]">
+            Loading the live menu…
+          </p>
+        )}
+        {catalogState === 'error' && (
+          <div className="rounded-2xl border border-rose-400/30 bg-rose-950/20 p-6">
+            <p role="alert" className="text-sm leading-6 text-rose-100">
+              The live menu is unavailable, so ordering is paused. {catalogError}
+            </p>
+            <button
+              type="button"
+              onClick={onRetry}
+              className="mt-4 rounded-lg border border-rose-200/30 px-4 py-2 text-sm font-semibold text-rose-100 hover:bg-rose-950/40"
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        {catalogState === 'ready' && categories.length === 0 && (
+          <p role="status" className="rounded-2xl border border-white/10 bg-[#15161a] p-6 text-sm text-[#c7beb5]">
+            There are no published menu items right now.
+          </p>
+        )}
+
+        {catalogState === 'ready' && categories.length > 0 && (
+          <div className="space-y-14 sm:space-y-16">
+          {categories.map((category) => (
             <section
               key={category.id}
               id={`menu-${category.id}`}
@@ -55,13 +89,18 @@ function FeaturedMenu({ onAddToCart, canOrder }) {
                     key={item.id}
                     item={item}
                     onAddToCart={onAddToCart}
-                    canOrder={canOrder}
+                    canOrder={canOrderProduct(item.id)}
+                    availabilityStatus={productAvailabilityState === 'ready'
+                      ? productAvailability[item.id] ?? null
+                      : null}
+                    availabilityState={productAvailabilityState}
                   />
                 ))}
               </div>
             </section>
           ))}
-        </div>
+          </div>
+        )}
       </div>
     </section>
   )

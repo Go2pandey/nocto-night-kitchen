@@ -68,7 +68,7 @@ function HeroSection() {
           <span className="h-px w-10 bg-[#f8783b]" />
           <span className="font-semibold uppercase tracking-[0.18em]">Serving late</span>
           <span className="text-white/30">/</span>
-          <span>10 PM — 4 AM</span>
+          <span>8 PM — 3 AM</span>
         </div>
       </div>
 

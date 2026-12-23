@@ -8,8 +8,17 @@ function isValidSettings(row) {
     && (row.closure_message === null || typeof row.closure_message === 'string')
 }
 
-function errorMessage(error, fallback) {
-  return error instanceof Error ? error.message : fallback
+function isValidProductAvailability(row) {
+  return row
+    && typeof row.product_id === 'string'
+    && row.product_id.length > 0
+    && ['available', 'sold_out'].includes(row.status)
+}
+
+function logAvailabilityError(context, error) {
+  if (import.meta.env.DEV) {
+    console.error(`[availability] ${context}`, error)
+  }
 }
 
 export function KitchenAvailabilityProvider({ children }) {
@@ -19,6 +28,9 @@ export function KitchenAvailabilityProvider({ children }) {
     connectionState: supabase ? 'loading' : 'error',
     error: supabaseConfigError,
     updatedAt: null,
+    productAvailability: {},
+    productAvailabilityState: supabase ? 'loading' : 'error',
+    productAvailabilityError: supabaseConfigError,
   }))
 
   useEffect(() => {
@@ -28,48 +40,92 @@ export function KitchenAvailabilityProvider({ children }) {
     let realtimeConnected = false
     let realtimeUpdatedAt = null
     let loadRequest = 0
+    let productRealtimeVersion = 0
+    const productRealtimeChanges = new Map()
 
     async function loadSettings() {
       const request = ++loadRequest
+      const productVersionAtRequest = productRealtimeVersion
       try {
-        const { data, error } = await supabase
-          .from('kitchen_settings')
-          .select('is_live, closure_message, updated_at')
-          .eq('id', true)
-          .maybeSingle()
+        const [settingsResult, productsResult] = await Promise.all([
+          supabase
+            .from('kitchen_settings')
+            .select('is_live, closure_message, updated_at')
+            .eq('id', true)
+            .maybeSingle(),
+          supabase
+            .from('product_availability')
+            .select('product_id, status, updated_at'),
+        ])
 
         if (!active || request !== loadRequest) return
-        if (error) {
+        if (settingsResult.error) {
+          logAvailabilityError('Kitchen settings load failed.', settingsResult.error)
           setAvailability((current) => ({
             ...current,
             connectionState: 'error',
-            error: error.message,
+            error: 'Kitchen availability could not be verified.',
           }))
-          return
-        }
-
-        if (!isValidSettings(data)) {
+        } else if (!isValidSettings(settingsResult.data)) {
           setAvailability((current) => ({
             ...current,
             connectionState: 'error',
             error: 'The kitchen settings record is missing or invalid.',
           }))
+        } else {
+          setAvailability((current) => ({
+            ...current,
+            isLive: realtimeUpdatedAt ? current.isLive : settingsResult.data.is_live,
+            closureMessage: realtimeUpdatedAt ? current.closureMessage : settingsResult.data.closure_message,
+            connectionState: realtimeConnected ? 'connected' : 'error',
+            error: realtimeConnected ? null : 'The realtime connection is not active.',
+            updatedAt: realtimeUpdatedAt ? current.updatedAt : settingsResult.data.updated_at,
+          }))
+        }
+
+        if (productsResult.error) {
+          logAvailabilityError('Product availability load failed.', productsResult.error)
+          setAvailability((current) => ({
+            ...current,
+            productAvailability: {},
+            productAvailabilityState: 'error',
+            productAvailabilityError: 'Product availability could not be verified.',
+          }))
           return
         }
 
+        const productAvailability = {}
+        for (const row of productsResult.data ?? []) {
+          if (isValidProductAvailability(row)) {
+            productAvailability[row.product_id] = row.status
+          }
+        }
+
+        for (const [productId, change] of productRealtimeChanges) {
+          if (change.version <= productVersionAtRequest) continue
+          if (change.status) {
+            productAvailability[productId] = change.status
+          } else {
+            delete productAvailability[productId]
+          }
+        }
+
         setAvailability((current) => ({
-          isLive: realtimeUpdatedAt ? current.isLive : data.is_live,
-          closureMessage: realtimeUpdatedAt ? current.closureMessage : data.closure_message,
-          connectionState: realtimeConnected ? 'connected' : 'error',
-          error: realtimeConnected ? null : 'The realtime connection is not active.',
-          updatedAt: realtimeUpdatedAt ? current.updatedAt : data.updated_at,
+          ...current,
+          productAvailability,
+          productAvailabilityState: 'ready',
+          productAvailabilityError: null,
         }))
       } catch (error) {
         if (!active || request !== loadRequest) return
+        logAvailabilityError('Kitchen availability load failed.', error)
         setAvailability((current) => ({
           ...current,
           connectionState: 'error',
-          error: errorMessage(error, 'Unable to load kitchen settings.'),
+          error: 'Kitchen availability could not be verified.',
+          productAvailability: {},
+          productAvailabilityState: 'error',
+          productAvailabilityError: 'Product availability could not be verified.',
         }))
       }
     }
@@ -98,12 +154,54 @@ export function KitchenAvailabilityProvider({ children }) {
           }
 
           realtimeUpdatedAt = row.updated_at
-          setAvailability({
+          setAvailability((current) => ({
+            ...current,
             isLive: row.is_live,
             closureMessage: row.closure_message,
             connectionState: realtimeConnected ? 'connected' : 'loading',
             error: null,
             updatedAt: row.updated_at,
+          }))
+        },
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'product_availability',
+        },
+        (payload) => {
+          if (!active) return
+
+          const row = payload.eventType === 'DELETE' ? payload.old : payload.new
+          if (typeof row?.product_id !== 'string' || row.product_id.length === 0) return
+
+          const productId = row.product_id
+          const status = payload.eventType !== 'DELETE' && isValidProductAvailability(row)
+            ? row.status
+            : null
+          productRealtimeVersion += 1
+          productRealtimeChanges.set(productId, {
+            version: productRealtimeVersion,
+            status,
+          })
+
+          setAvailability((current) => {
+            const productAvailability = { ...current.productAvailability }
+            if (status) {
+              productAvailability[productId] = status
+            } else {
+              delete productAvailability[productId]
+            }
+
+            return {
+              ...current,
+              productAvailability,
+              productAvailabilityError: current.productAvailabilityState === 'ready'
+                ? null
+                : current.productAvailabilityError,
+            }
           })
         },
       )
@@ -113,10 +211,14 @@ export function KitchenAvailabilityProvider({ children }) {
         if (state === 'SUBSCRIBED') {
           realtimeConnected = true
           realtimeUpdatedAt = null
+          productRealtimeVersion = 0
+          productRealtimeChanges.clear()
           setAvailability((current) => ({
             ...current,
             connectionState: 'loading',
             error: null,
+            productAvailabilityState: 'loading',
+            productAvailabilityError: null,
           }))
           void loadSettings()
         } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(state)) {
@@ -125,6 +227,8 @@ export function KitchenAvailabilityProvider({ children }) {
             ...current,
             connectionState: 'error',
             error: 'The realtime connection was lost. Ordering is disabled until availability is verified.',
+            productAvailabilityState: 'error',
+            productAvailabilityError: 'The realtime connection was lost. Product availability cannot be verified.',
           }))
         }
       })
@@ -181,12 +285,60 @@ export function KitchenAvailabilityProvider({ children }) {
     }))
   }, [])
 
+  const updateProductAvailability = useCallback(async (productId, status) => {
+    if (!supabase) throw new Error(supabaseConfigError)
+    if (typeof productId !== 'string' || productId.trim().length === 0) {
+      throw new Error('A valid product ID is required.')
+    }
+    if (status !== 'available' && status !== 'sold_out') {
+      throw new Error('Product availability must be available or sold out.')
+    }
+
+    const { data, error } = await supabase
+      .from('product_availability')
+      .update({ status })
+      .eq('product_id', productId)
+      .select('product_id, status, updated_at')
+      .maybeSingle()
+
+    if (error) throw new Error(`Unable to save product availability: ${error.message}`)
+    if (!isValidProductAvailability(data)) {
+      throw new Error(
+        'Supabase did not confirm this update. Check that the product availability migration is applied and your account is allowlisted.',
+      )
+    }
+
+    setAvailability((current) => {
+      const productAvailability = {
+        ...current.productAvailability,
+        [data.product_id]: data.status,
+      }
+
+      return {
+        ...current,
+        productAvailability,
+        productAvailabilityError: current.productAvailabilityState === 'ready'
+          ? null
+          : current.productAvailabilityError,
+      }
+    })
+  }, [])
+
+  const canOrderProduct = useCallback((productId) => (
+    availability.connectionState === 'connected'
+      && availability.isLive === true
+      && availability.productAvailabilityState === 'ready'
+      && availability.productAvailability[productId] === 'available'
+  ), [availability])
+
   const value = useMemo(() => ({
     ...availability,
     status: availability.isLive === null ? null : availability.isLive ? 'LIVE' : 'OFFLINE',
     canOrder: availability.connectionState === 'connected' && availability.isLive === true,
+    canOrderProduct,
     updateSettings,
-  }), [availability, updateSettings])
+    updateProductAvailability,
+  }), [availability, canOrderProduct, updateSettings, updateProductAvailability])
 
   return (
     <KitchenAvailabilityContext.Provider value={value}>
